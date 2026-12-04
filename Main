@@ -1,0 +1,275 @@
+from math import pi, ceil
+
+## Cross-sectional Calculations
+# Top flange
+topt = 2.54
+topw = 100
+
+# Bottom flange
+bottomt = 1.27
+bottomw = 75
+
+# Webs
+webt = 1.27
+webh = 120-2.54-1.27
+
+# Glue Tabs
+gluew = 7.5
+tabw = gluew - webt # glue tab width beyond the web
+
+# Matboard
+t = 1.27
+E = 4000
+tens = 30
+comp = 6
+shear = 4
+shearglue = 2
+poisson = 0.2
+
+# Calculations
+
+# Parts list to store 4 objects (top and bottom flange, glue tabs, and webs)
+parts = [
+    (topw, bottomt + webh, bottomt + webh + topt), # top flange
+    (2*tabw, bottomt + webh - t, bottomt + webh), # two glue tabs
+    (2*webt, bottomt, bottomt + webh), # two webs
+    (bottomw, 0, bottomt), # bottom flange
+]
+
+ybar = (
+    # Top flange
+    topw*topt*(bottomt+webh+topt/2)
+    # Two glue tabs
+    + 2* t*tabw*(bottomt+webh-t/2)
+    # Two webs
+    + 2* webh*webt*(bottomt+webh/2)
+    # Bottom flange
+    + bottomw*bottomt*bottomt/2
+) / ( # Total area
+    topw*topt
+    + 2* t*tabw
+    + 2* webh*webt
+    + bottomw*bottomt
+)
+
+H = topt + webh + bottomt # overall height
+y_top = H - ybar # distance from centroid to the top
+y_bot = ybar # distance from centroid to the bottom
+
+# Centroid heights from the bottom
+y_topfl = bottomt + webh + topt/2
+y_tab   = bottomt + webh - t/2
+y_web   = bottomt + webh/2
+y_botfl = bottomt/2
+
+I = (
+    # Top flange
+    topw*topt**3/12 + topw*topt*(y_topfl - ybar)**2
+    # Two glue tabs
+    + 2*(tabw*t**3/12 + tabw*t*(y_tab - ybar)**2)
+    # Two webs
+    + 2*(webt*webh**3/12 + webt*webh*(y_web - ybar)**2)
+    # Bottom flange
+    + bottomw*bottomt**3/12 + bottomw*bottomt*(y_botfl - ybar)**2
+)
+
+# Function to determine Q for some given y above the bottom
+def Q(y):
+    total = 0
+    for w, y0, y1 in parts:
+        lo = max(y0, y) # bottom of the part above the cut
+        if y1 > lo:
+            total += w * (y1 - lo) * ((lo + y1)/2 - ybar) # Adds the area term times the distance from the piece's centroid to ybar
+    return total
+
+# Function to determine b for some given y above the bottom
+def b(y):
+    below = 0 # width of pieces that end at or above y (the side below the cut)
+    above = 0 # width of pieces that start at or below y (the side above the cut)
+
+    for w, y0, y1 in parts: # looks through all parts of the cross section
+        if y0 < y <= y1: # piece reaches y from below
+            below = below + w
+        if y0 <= y < y1: # piece reaches y from above
+            above = above + w
+
+    if below > 0 and above > 0:
+        return min(below, above) # at a boundary, take the narrower side
+    return below + above # one of them is zero
+
+## FBD, SFD, and BMD calculations
+# Forces (vertical)
+Ay = 0
+By = 0
+start = -0 # run from -856 to 1200 to simulate train moving
+distribution = (0, 176, 340, 516, 680, 856)
+locations = list(distribution)
+
+for i in range(len(locations)):
+    locations[i] += start
+
+# Train weights
+middlefreight = 1
+rightfreight = 1.1 * middlefreight
+locamotive = 1.39 * rightfreight
+#
+# middlefreight = 400/3
+# rightfreight = 400/3
+# locamotive = 400/3
+
+loads = (locamotive/2, locamotive/2, middlefreight/2, middlefreight/2, rightfreight/2, rightfreight/2)
+
+
+# Reaction force calculations
+sumWeight = 0 # weight accumulator
+sumMoments = 0 # moment accumulator
+for i in range(len(locations)):
+    if 0 <= locations[i] <= 1200: # If the load is on the beam
+        sumMoments += locations[i] * loads[i] # adding the moment to accumulator
+        sumWeight += loads[i] # adding the weight to accumulator
+
+By = sumMoments / 1200
+Ay = sumWeight - By
+
+# SFD - function returns the shear force at some x mm from the left
+def v(x): # v in range 0 to 1200
+    shear = Ay # starts from left reaction force
+    appliedload = 0 # accumulator for loads to apply
+    for i in range(len(locations)): # looks at all loads
+        if 0 <= locations[i] <= x: # if x is past the location of the load and the load is on the beam
+            appliedload += loads[i] # apply the load
+    shear -= appliedload # subtract the applied load
+    return shear
+
+# BMD - function returns the moment at some x mm from the left
+def m(x): # m in range 0 to 1200
+    moment = Ay * x # moment from the left reaction force acting at distance x
+    for i in range(len(locations)): # looks at all loads
+        if 0 <= locations[i] <= x: # if x is past the location of the load and the load is on the beam
+            moment -= loads[i] * (x - locations[i]) # subtract the load times its lever arm (distance from the load to x)
+    return moment
+
+## Safety calculations
+diaphragm = 200 # a - diaphragm spacing (mm)
+overhang = (topw-bottomw)/2 # overhang on top (mm)
+topmid = bottomw - 2*webt # middle part on top flange between webs (mm)
+yglue = bottomt+webh # location of the glue tabs from the bottom (mm)
+
+## Buckling limits
+k_plate = pi**2 * E / (12 * (1 - poisson**2)) # common factor, multiply by k and additional factors for cases 1, 2, and 3:
+
+case1stress = 4 * k_plate * (topt/topmid) ** 2
+case2stress = 0.425 * k_plate * (topt/overhang)**2
+
+# Case 3:
+webb = y_top - topt # distance from centroid to top flange (case 3 buckling b)
+case3stress = 6 * k_plate * (webt/webb)**2
+
+case4stress = 5 * k_plate * ((webt/webh)**2 + (webt/diaphragm)**2)
+
+## Shear stress limits
+Qcentroid = Q(ybar)
+bcentroid = b(ybar)
+Qglue = Q(yglue)
+bglue = 2 * tabw
+
+## Simulation to allow train to "move" across the bridge
+# Same logic as calculations above for calculating Ay and By
+def set_train(start, train_loads):
+    global locations, loads, Ay, By
+
+    loads = train_loads
+    locations = list(distribution)
+    for i in range(len(locations)):
+        locations[i] += start
+
+    sumWeight = 0
+    sumMoments = 0
+
+    for i in range(len(locations)):
+        if 0 <= locations[i] <= 1200:
+            sumMoments += locations[i] * loads[i]
+            sumWeight += loads[i]
+
+    By = sumMoments / 1200
+    Ay = sumWeight - By
+
+## Envelopes to store largest V and M at every x over the train positions
+Venv = [0] * 1201
+Menv = [0] * 1201
+original_loads = loads
+
+for start in range(-856, 1201): # beginning simulation for every starting value (-856 to 1201, increment of 1mm)
+    set_train(start, original_loads)
+    for x in range(1201): # runs train for 1200 mm
+        V = abs(v(x)) # Calculates max v (absolute, dont care about sign)
+        M = m(x) # Calculates max m, sign matters
+        if V > Venv[x]: # if shear is greater than the current max
+            Venv[x] = V # update
+        if M > Menv[x]: # if moment is greater than the current max
+            Menv[x] = M # update
+
+## Helper to return fos based on capacity and demand stresses
+def fos(capacity, demand):
+    if demand <= 0: # If negative or equal to 0, prevent division by 0 error
+        return 1e9
+    return capacity / demand
+
+## FOS along the span, index n = nmm from the left
+# Envelopes for FOS along the span, each FOS is for the respective run
+FOS_tens = []
+FOS_comp = []
+FOS_buck1 = []
+FOS_buck2 = []
+FOS_buck3 = []
+FOS_shear = []
+FOS_glue = []
+FOS_shearbuck = []
+
+for x in range(1201): # Iterates througha ll locations of train
+    # Applied stresses from the envelopes
+    sigma_top = Menv[x] * y_top / I                  # compression at the top fibre
+    sigma_bot = Menv[x] * y_bot / I                  # tension at the bottom fibre
+    tau_cent = Venv[x] * Qcentroid / (I * bcentroid)       # shear stress at the centroidal axis
+    tau_glue = Venv[x] * Qglue / (I * bglue)       # shear stress in the glue
+
+    # Calculating FOS for each failure mode, dividing failure stress by applied stress
+    FOS_tens.append(fos(tens, sigma_bot)) 
+    FOS_comp.append(fos(comp, sigma_top))
+    FOS_buck1.append(fos(case1stress, sigma_top))
+    FOS_buck2.append(fos(case2stress, sigma_top))
+    FOS_buck3.append(fos(case3stress, sigma_top))
+    FOS_shear.append(fos(shear, tau_cent))
+    FOS_glue.append(fos(shearglue, tau_glue))
+    FOS_shearbuck.append(fos(case4stress, tau_cent))
+
+# Taking the minimum of each FOS to get minimum safety for each location of train
+results = [
+    ("Tension", min(FOS_tens)),
+    ("Compression", min(FOS_comp)),
+    ("Flange buckling (between webs)", min(FOS_buck1)),
+    ("Flange buckling (overhangs)", min(FOS_buck2)),
+    ("Web flexural buckling", min(FOS_buck3)),
+    ("Shear", min(FOS_shear)),
+    ("Glue shear", min(FOS_glue)),
+    ("Shear buckling", min(FOS_shearbuck)),
+]
+
+minFOS = 1e9 # Minimum FOS
+failmode = ""
+for name, value in results: 
+    print(name, round(value, 3)) # round to 3 decimal places
+    if value < minFOS: # Checks for smallest failure stress
+        minFOS = value
+        failmode = name
+
+# Failure load = minimum FOS * total train weight
+totalweight = 0
+for w in original_loads:
+    totalweight += w
+Pfail = minFOS * totalweight
+
+print("Governing mode:", failmode)
+print("Minimum FOS:", round(minFOS, 3))
+print("Predicted failure train weight:", round(Pfail, 1))
+
