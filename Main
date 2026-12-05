@@ -303,3 +303,49 @@ print("Minimum FOS:", round(minFOS, 3))
 print("Predicted failure train weight (N):", round(Pfail, 1))
 
 
+def format_fos(val): # Helper to format FOS values and avoid printing huge numbers
+    if val >= 1e8: # if above 10^8, say its infinite
+        return "   inf "
+    return f"{val:7.3f}" # format to 3 decimal places\
+
+
+def print_fos_along_bridge(step=50): # Prints a table of FOS values across the bridge span
+    print("\nFOS ALONG THE BRIDGE")
+    header = (
+        f"{'x(mm)':>6} | {'Tens':>7} | {'Comp':>7} | {'Buck1':>7} | "
+        f"{'Buck2':>7} | {'Buck3':>7} | {'Shear':>7} | {'Glue':>7} | "
+        f"{'ShBuck':>7} | {'MinFOS':>7}"
+    )
+    print(header)
+    print("-" * len(header))
+
+    sample_x = list(range(0, 1201, step)) # sample every "step" mm along the 1200 mm bridge
+    if sample_x[-1] != 1200: # make sure the right support (1200 mm) is still included
+        sample_x.append(1200)
+
+    for x in sample_x: # iterate through sampled positions along the bridge
+        vals_at_x = [
+            FOS_tens[x],
+            FOS_comp[x],
+            FOS_buck1[x],
+            FOS_buck2[x],
+            FOS_buck3[x],
+            FOS_shear[x],
+            FOS_glue[x],
+            FOS_shearbuck[x],
+        ]
+        min_x = min(vals_at_x) # worst-case FOS at this specific x location
+        print(
+            f"{x:6d} | "
+            f"{format_fos(FOS_tens[x])} | "
+            f"{format_fos(FOS_comp[x])} | "
+            f"{format_fos(FOS_buck1[x])} | "
+            f"{format_fos(FOS_buck2[x])} | "
+            f"{format_fos(FOS_buck3[x])} | "
+            f"{format_fos(FOS_shear[x])} | "
+            f"{format_fos(FOS_glue[x])} | "
+            f"{format_fos(FOS_shearbuck[x])} | "
+            f"{format_fos(min_x)}"
+        )
+
+print_fos_along_bridge(50) # print every 50 mm
