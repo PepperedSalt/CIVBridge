@@ -58,8 +58,8 @@ y_bot = ybar # distance from centroid to the bottom
 
 # Centroid heights from the bottom
 y_topfl = bottomt + webh + topt/2
-y_tab   = bottomt + webh - t/2
-y_web   = bottomt + webh/2
+y_tab = bottomt + webh - t/2
+y_web = bottomt + webh/2
 y_botfl = bottomt/2
 
 I = (
@@ -109,13 +109,13 @@ for i in range(len(locations)):
     locations[i] += start
 
 # Train weights
-middlefreight = 1
-rightfreight = 1.1 * middlefreight
-locamotive = 1.39 * rightfreight
+# middlefreight = 135
+# rightfreight = 135
+# locamotive = 182
 #
-# middlefreight = 400/3
-# rightfreight = 400/3
-# locamotive = 400/3
+middlefreight = 400/3
+rightfreight = 400/3
+locamotive = 400/3
 
 loads = (locamotive/2, locamotive/2, middlefreight/2, middlefreight/2, rightfreight/2, rightfreight/2)
 
@@ -209,6 +209,9 @@ for start in range(-856, 1201): # beginning simulation for every starting value 
         if M > Menv[x]: # if moment is greater than the current max
             Menv[x] = M # update
 
+Mmax = max(Menv)
+Vmax = max(Venv)
+
 ## Helper to return fos based on capacity and demand stresses
 def fos(capacity, demand):
     if demand <= 0: # If negative or equal to 0, prevent division by 0 error
@@ -228,13 +231,13 @@ FOS_shearbuck = []
 
 for x in range(1201): # Iterates througha ll locations of train
     # Applied stresses from the envelopes
-    sigma_top = Menv[x] * y_top / I                  # compression at the top fibre
-    sigma_bot = Menv[x] * y_bot / I                  # tension at the bottom fibre
-    tau_cent = Venv[x] * Qcentroid / (I * bcentroid)       # shear stress at the centroidal axis
-    tau_glue = Venv[x] * Qglue / (I * bglue)       # shear stress in the glue
+    sigma_top = Menv[x] * y_top / I # compression at the top
+    sigma_bot = Menv[x] * y_bot / I # tension at the bottom
+    tau_cent = Venv[x] * Qcentroid / (I * bcentroid) # shear stress at the centroidal axis
+    tau_glue = Venv[x] * Qglue / (I * bglue) # shear stress in the glue
 
     # Calculating FOS for each failure mode, dividing failure stress by applied stress
-    FOS_tens.append(fos(tens, sigma_bot)) 
+    FOS_tens.append(fos(tens, sigma_bot))
     FOS_comp.append(fos(comp, sigma_top))
     FOS_buck1.append(fos(case1stress, sigma_top))
     FOS_buck2.append(fos(case2stress, sigma_top))
@@ -255,21 +258,48 @@ results = [
     ("Shear buckling", min(FOS_shearbuck)),
 ]
 
-minFOS = 1e9 # Minimum FOS
-failmode = ""
-for name, value in results: 
-    print(name, round(value, 3)) # round to 3 decimal places
-    if value < minFOS: # Checks for smallest failure stress
-        minFOS = value
-        failmode = name
-
-# Failure load = minimum FOS * total train weight
 totalweight = 0
 for w in original_loads:
     totalweight += w
+
+minFOS = 1e9 # Minimum FOS
+failmode = ""
+for name, value in results:
+    if value < minFOS: # Checks for smallest FOS
+        minFOS = value
+        failmode = name
 Pfail = minFOS * totalweight
 
-print("Governing mode:", failmode)
+print("\nCROSS-SECTION")
+print("Centroid from the bottom, ybar (mm):", round(ybar, 3))
+print("Second moment of area, I (mm^4):", round(I, 1))
+print("First moment at the centroid, Q (mm^3):", round(Qcentroid, 2))
+print("Width at the centroid, b (mm):", round(bcentroid, 3))
+print("First moment at the glue, Q (mm^3):", round(Qglue, 2))
+print("Glue contact width, b (mm):", round(bglue, 3))
+
+print("\nLOADING")
+print("Maximum shear force (N):", round(Vmax, 3), "at x =", Venv.index(Vmax), "mm")
+print("Maximum bending moment (N.mm):", round(Mmax, 2), "at x =", Menv.index(Mmax), "mm")
+
+print("\nAPPLIED STRESSES AT THE CRITICAL SECTIONS (MPa)")
+print("Top edge (compression):", round(Mmax * y_top / I, 4))
+print("Bottom edge (tension):", round(Mmax * y_bot / I, 4))
+print("Matboard shear at the centroid:", round(Vmax * Qcentroid / (I * bcentroid), 4))
+print("Glue shear:", round(Vmax * Qglue / (I * bglue), 4))
+
+print("\nCAPACITIES (MPa)")
+print("Buckling, top flange between webs:", round(case1stress, 3))
+print("Buckling, top flange overhangs:", round(case2stress, 3))
+print("Buckling, webs (flexural):", round(case3stress, 3))
+print("Buckling, webs (shear):", round(case4stress, 3))
+
+print("\nFACTOR OF SAFETY AND FAILURE LOAD BY MODE")
+for name, value in results:
+    print(name, "| FOS =", round(value, 3), "| failure train weight =", round(value * totalweight, 1), "N")
+
+print("\nGoverning mode:", failmode)
 print("Minimum FOS:", round(minFOS, 3))
-print("Predicted failure train weight:", round(Pfail, 1))
+print("Predicted failure train weight (N):", round(Pfail, 1))
+
 
