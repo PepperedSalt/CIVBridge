@@ -1,4 +1,4 @@
-from math import pi, ceil
+from math import pi
 
 ## Cross-sectional Calculations
 # Top flange
